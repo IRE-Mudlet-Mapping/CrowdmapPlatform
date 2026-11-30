@@ -12,8 +12,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
         with:
-          repository: IRE-Mudlet-Mapping/CrowdmapPlatform
-          ref: v1
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .crowdmap-platform
       - uses: actions/setup-node@v7
         with:
@@ -28,4 +28,4 @@ jobs:
       - name: Test game-owned Danger plugins
         run: node .crowdmap-platform/scripts/validate-plugins.mjs crowdmap.json danger "$GITHUB_WORKSPACE"
       - name: Verify map exports can be generated
-        run: node .crowdmap-platform/scripts/generate-map.mjs "$GITHUB_WORKSPACE"
+        run: node .crowdmap-platform/scripts/generate-map.mjs "$GITHUB_WORKSPACE" --allow-missing

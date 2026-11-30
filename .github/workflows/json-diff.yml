@@ -33,15 +33,27 @@ jobs:
         working-directory: current
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: bash ../.crowdmap-platform/scripts/overlay-pr-map.sh "$PR_HEAD_SHA"
+        run: bash ../.crowdmap-platform/scripts/overlay-pr-map.sh "$PR_HEAD_SHA" --allow-missing
+      - name: Check for comparable maps
+        id: maps
+        run: |
+          if [[ -s old/Map/map && -s current/Map/map ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Skipping JSON diff until the base repository has a map.'
+          fi
       - uses: actions/setup-node@v7
+        if: steps.maps.outputs.ready == 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: .crowdmap-platform/package-lock.json
       - run: sudo apt-get update && sudo apt-get install --yes jq diffutils
+        if: steps.maps.outputs.ready == 'true'
       - run: npm ci --prefix .crowdmap-platform
+        if: steps.maps.outputs.ready == 'true'
       - name: Generate exports and comment
+        if: steps.maps.outputs.ready == 'true'
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -58,12 +70,14 @@ jobs:
             echo '</details>'
           } > output.txt
       - uses: peter-evans/find-comment@v4
+        if: steps.maps.outputs.ready == 'true'
         id: comment
         with:
           issue-number: ${{ github.event.pull_request.number }}
           comment-author: github-actions[bot]
           body-includes: Textual map diff
       - uses: actions/github-script@v9
+        if: steps.maps.outputs.ready == 'true'
         env:
           COMMENT_ID: ${{ steps.comment.outputs.comment-id }}
         with:

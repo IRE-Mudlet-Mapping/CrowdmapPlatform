@@ -82,9 +82,10 @@ repositories must enable **Allow GitHub Actions to create and approve pull
 requests** in their Actions settings, and enable auto-merge and squash merging.
 Existing required reviews and status checks remain enforced.
 
-Game repositories call reusable workflows at `@v1`. Danger and JSON diff check
-out platform tooling at the exact commit of the called workflow. Other reusable
-workflows that check out platform tooling use the `v1` compatibility tag.
+Game repositories call reusable workflows at `@v1`. Danger, JSON diff,
+publication, and dependency validation check out platform tooling at the exact
+commit of the called workflow. The standalone export workflow uses the `v1`
+compatibility tag for its tooling checkout.
 
 Platform dependency updates are validated and released as immutable `v1.x.y`
 tags. After release validation, the maintained `v1` compatibility tag advances
