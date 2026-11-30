@@ -14,24 +14,26 @@ jobs:
       - name: Checkout base map
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.pull_request.base.sha }}
           path: old
+          persist-credentials: false
       - name: Checkout trusted base for pull request map overlay
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.pull_request.base.sha }}
           path: current
-      - name: Fetch pull request map
-        working-directory: current
-        run: |
-          git fetch origin pull/${{ github.event.pull_request.number }}/head:pr-head
-          git checkout pr-head -- Map/map
       - name: Checkout platform
         uses: actions/checkout@v7
         with:
-          repository: IRE-Mudlet-Mapping/CrowdmapPlatform
-          ref: v1
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .crowdmap-platform
+          persist-credentials: false
+      - name: Materialize the pull request map
+        working-directory: current
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash ../.crowdmap-platform/scripts/overlay-pr-map.sh "$PR_HEAD_SHA"
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -40,16 +42,18 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install --yes jq diffutils
       - run: npm ci --prefix .crowdmap-platform
       - name: Generate exports and comment
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           node .crowdmap-platform/scripts/generate-map.mjs old
           node .crowdmap-platform/scripts/generate-map.mjs current
           {
             echo '## Textual map diff'
             echo '<details>'
-            echo '<summary>Open to see the diff for commit ${{ github.event.pull_request.head.sha }}</summary>'
+            echo "<summary>Open to see the diff for commit $PR_HEAD_SHA</summary>"
             echo
             echo '```diff'
-            .crowdmap-platform/scripts/create-diff.sh old/Map/map.json current/Map/map.json || true
+            .crowdmap-platform/scripts/create-diff.sh old/Map/map.json current/Map/map.json || [[ $? == 1 ]]
             echo '```'
             echo '</details>'
           } > output.txt
@@ -60,10 +64,24 @@ jobs:
           comment-author: github-actions[bot]
           body-includes: Textual map diff
       - uses: actions/github-script@v9
+        env:
+          COMMENT_ID: ${{ steps.comment.outputs.comment-id }}
         with:
           script: |
+            const { data: pull } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: context.issue.number,
+            });
+            const event = context.payload.pull_request;
+            if (pull.state !== 'open' ||
+                pull.head.sha !== event.head.sha ||
+                pull.base.ref !== event.base.ref ||
+                pull.base.sha !== event.base.sha) {
+              core.notice('Skipping the JSON diff comment for a stale pull request event.');
+              return;
+            }
             const body = require('fs').readFileSync('output.txt', 'utf8');
-            const commentId = '${{ steps.comment.outputs.comment-id }}';
+            const commentId = process.env.COMMENT_ID;
             if (commentId) {
               await github.rest.issues.updateComment({
                 owner: context.repo.owner, repo: context.repo.repo,
