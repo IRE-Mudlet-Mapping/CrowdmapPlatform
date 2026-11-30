@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.11.6](https://github.com/IRE-Mudlet-Mapping/CrowdmapPlatform/compare/v1.11.5...v1.11.6) (2026-11-30)
+
+
+### Bug Fixes
+
+* harden shared map pull request workflows ([#42](https://github.com/IRE-Mudlet-Mapping/CrowdmapPlatform/issues/42)) ([e5a68ad](https://github.com/IRE-Mudlet-Mapping/CrowdmapPlatform/commit/e5a68ad25c744703d77a54fef91abadba2a08383))
+* harden visual map diff workflow ([#44](https://github.com/IRE-Mudlet-Mapping/CrowdmapPlatform/issues/44)) ([7e66bd7](https://github.com/IRE-Mudlet-Mapping/CrowdmapPlatform/commit/7e66bd7019a0263c759ba7447b48593254ee8401))
+
 ## [1.11.5](https://github.com/IRE-Mudlet-Mapping/CrowdmapPlatform/compare/v1.11.4...v1.11.5) (2026-10-13)
 
 
