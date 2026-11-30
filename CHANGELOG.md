@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.7](https://github.com/IRE-Mudlet-Mapping/CrowdmapPlatform/compare/v1.11.6...v1.11.7) (2026-11-30)
+
+
+### Bug Fixes
+
+* support uninitialized crowdmap repositories ([#45](https://github.com/IRE-Mudlet-Mapping/CrowdmapPlatform/issues/45)) ([c42d7ae](https://github.com/IRE-Mudlet-Mapping/CrowdmapPlatform/commit/c42d7ae08688041d38447a47de5147899597f67b))
+
 ## [1.11.6](https://github.com/IRE-Mudlet-Mapping/CrowdmapPlatform/compare/v1.11.5...v1.11.6) (2026-11-30)
 
 
