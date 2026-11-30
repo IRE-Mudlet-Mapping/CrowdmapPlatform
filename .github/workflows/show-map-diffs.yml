@@ -2,29 +2,110 @@ name: Visual map diff
 
 on:
   workflow_call:
+    secrets:
+      CLOUDINARY_NAME:
+        required: false
+      CLOUDINARY_KEY:
+        required: false
+      CLOUDINARY_SECRET:
+        required: false
 
 jobs:
+  inspect-map:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.inspect.outputs.result }}
+    steps:
+      - name: Check whether the PR changed the map
+        id: inspect
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const event = context.payload.pull_request;
+
+            async function treeEntry(repo, treeSha, path) {
+              const { data } = await github.rest.git.getTree({ ...repo, tree_sha: treeSha });
+              if (data.truncated) throw new Error(`Cannot inspect a truncated Git tree for ${path}`);
+              return data.tree.find((entry) => entry.path === path);
+            }
+
+            function repository(revision) {
+              return { owner: revision.repo.owner.login, repo: revision.repo.name };
+            }
+
+            async function mapEntry(repo, treeSha) {
+              const directory = await treeEntry(repo, treeSha, 'Map');
+              if (!directory) return undefined;
+              if (directory.type !== 'tree') throw new Error('Expected Map to be a directory');
+              return treeEntry(repo, directory.sha, 'map');
+            }
+
+            async function mapAt(revision) {
+              const repo = repository(revision);
+              const { data: commit } = await github.rest.git.getCommit({ ...repo, commit_sha: revision.sha });
+              return mapEntry(repo, commit.tree.sha);
+            }
+
+            function checkedBlob(map) {
+              if (!map) return undefined;
+              if (map.type !== 'blob' || !['100644', '100755'].includes(map.mode) || !(map.size > 0)) {
+                throw new Error('Expected Map/map to be a non-empty regular file');
+              }
+              return map.sha;
+            }
+
+            const baseRepo = repository(event.base);
+            const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
+              ...baseRepo,
+              basehead: `${event.base.sha}...${event.head.sha}`,
+              per_page: 1,
+            });
+            const ancestor = comparison.merge_base_commit;
+            const [ancestorMap, headMap] = await Promise.all([
+              mapEntry(baseRepo, ancestor.commit.tree.sha),
+              mapAt(event.head),
+            ]);
+            const headBlob = checkedBlob(headMap);
+
+            // Gate on changes made by the PR, then validate the renderer's actual base input.
+            if (ancestorMap?.sha === headBlob) return false;
+            const baseMap = ancestor.sha === event.base.sha ? ancestorMap : await mapAt(event.base);
+            const baseBlob = checkedBlob(baseMap);
+            if (baseBlob === headBlob) return false;
+            if (!baseBlob || !headBlob) throw new Error('Visual diff requires Map/map in both PR revisions');
+            return true;
+
   map-diff:
+    needs: inspect-map
+    if: needs.inspect-map.outputs.changed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - name: Check that the pull request revisions are current
+        id: current
+        uses: actions/github-script@v9
         with:
-          fetch-depth: 0
-      - name: Fetch pull request map
-        run: |
-          git fetch origin pull/${{ github.event.pull_request.number }}/head:pr-head
-          git checkout pr-head
-      - uses: tj-actions/changed-files@v47.0.6
-        id: map-changed
-        with:
-          files: Map/map
-          sha: ${{ github.event.pull_request.head.sha }}
-          base_sha: ${{ github.event.pull_request.base.sha }}
+          script: |
+            const event = context.payload.pull_request;
+            const { data: pull } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: context.issue.number,
+            });
+            const current = pull.state === 'open' &&
+              pull.head.sha === event.head.sha &&
+              pull.base.ref === event.base.ref &&
+              pull.base.sha === event.base.sha;
+            if (!current) core.notice('Skipping visual diff for a stale pull request event.');
+            return current;
+      # The Docker action fetches each map through GitHub and writes into its workspace.
+      # Keep that workspace free of files from the pull request.
       - name: Create map diff
-        if: steps.map-changed.outputs.any_changed == 'true'
+        if: steps.current.outputs.result == 'true'
         uses: Delwing/mudlet-map-diff-action@e5964e9aa57244941dd49b9a967841a2ba5cdd97 # v18
         with:
           old-map: Map/map
@@ -34,3 +115,20 @@ jobs:
           CLOUDINARY_NAME: ${{ secrets.CLOUDINARY_NAME }}
           CLOUDINARY_KEY: ${{ secrets.CLOUDINARY_KEY }}
           CLOUDINARY_SECRET: ${{ secrets.CLOUDINARY_SECRET }}
+      - name: Verify the visual report was published
+        if: steps.current.outputs.result == 'true'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const head = context.payload.pull_request.head.sha.slice(0, 7);
+            const reportPrefix = '## Mudlet Map Diff\n_Comparing `' + head + '` against ';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            if (!comments.some((comment) =>
+              comment.user?.login === 'github-actions[bot]' && comment.body?.startsWith(reportPrefix)
+            )) {
+              core.setFailed('No visual map diff comment was found for the event head commit.');
+            }
