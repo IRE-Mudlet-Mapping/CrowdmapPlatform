@@ -12,16 +12,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 1
-      - name: Fetch pull request map for validation
-        run: |
-          git fetch origin pull/${{ github.event.pull_request.number }}/head:pr-head
-          git checkout pr-head -- Map/map || true
+          ref: ${{ github.event.pull_request.base.sha }}
       - uses: actions/checkout@v7
         with:
-          repository: IRE-Mudlet-Mapping/CrowdmapPlatform
-          ref: v1
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .crowdmap-platform
+          persist-credentials: false
+      - name: Materialize the pull request map
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .crowdmap-platform/scripts/overlay-pr-map.sh "$PR_HEAD_SHA" --allow-missing
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -30,7 +31,24 @@ jobs:
       - run: npm ci --prefix .crowdmap-platform
       - name: Install optional game-owned Danger dependencies
         run: node .crowdmap-platform/scripts/prepare-plugins.mjs crowdmap.json danger "$GITHUB_WORKSPACE"
+      - name: Check that the pull request revisions are current
+        id: current-head
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { data: pull } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: context.issue.number,
+            });
+            const event = context.payload.pull_request;
+            const current = pull.state === 'open' &&
+              pull.head.sha === event.head.sha &&
+              pull.base.ref === event.base.ref &&
+              pull.base.sha === event.base.sha;
+            if (!current) core.notice('Skipping Danger feedback for a stale pull request event.');
+            return current;
       - name: Run the shared checks from the game root
+        if: steps.current-head.outputs.result == 'true'
         run: |
           cp -R .crowdmap-platform/danger .crowdmap-danger
           ln -s "$GITHUB_WORKSPACE/.crowdmap-platform/node_modules" "$GITHUB_WORKSPACE/.crowdmap-danger/node_modules"
