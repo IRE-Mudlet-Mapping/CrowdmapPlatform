@@ -22,7 +22,7 @@ function danger({ base = "development", created = [], deleted = [], modified = [
       created_files: created,
       deleted_files: deleted,
       modified_files: modified,
-      fileMatch: (path: string) => ({ edited: created.includes(path) || deleted.includes(path) || modified.includes(path), modified: modified.includes(path), created: created.includes(path), deleted: deleted.includes(path) }),
+      fileMatch: (path: string) => ({ edited: created.includes(path) || modified.includes(path), modified: modified.includes(path), created: created.includes(path), deleted: deleted.includes(path) }),
       diffForFile: async (path: string) => diffs[path],
     },
     github: withPullRequest ? { pr: { base: { ref: base } } } : undefined,
@@ -56,6 +56,17 @@ test("requires the binary map file with a map update", async () => {
 test("requires the map version to increase by one", async () => {
   const valid = danger({ modified: ["Map/map", "Map/version.txt"], diffs: { "Map/version.txt": { before: "1", after: "2" } } });
   assert.equal((await check(updateVersionFile, valid)).messages.length, 1);
+});
+
+test("validates the first binary map upload", async () => {
+  const firstUpload = danger({
+    created: ["Map/map"],
+    modified: ["Map/changelog.txt", "Map/version.txt"],
+    diffs: { "Map/version.txt": { before: "0", after: "1" } },
+  });
+  assert.equal((await check(updateChangelog, firstUpload)).messages.length, 1);
+  assert.equal((await check(updateVersionFile, firstUpload)).messages.length, 1);
+  assert.equal((await check(updateVersionFile, danger({ created: ["Map/map"] }))).failures.length, 1);
 });
 
 test("rejects skipped, unchanged, decreasing and missing map versions", async () => {

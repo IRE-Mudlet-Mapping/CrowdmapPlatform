@@ -90,10 +90,27 @@ test("map overlay rejects invalid entries and supports a mapless template", () =
     overlay(template, 1);
     mkdirSync(join(root, "Map"));
     const map = join(root, "Map/map");
+    writeFileSync(map, "");
+    run("git", ["add", "Map/map"], root);
+    run("git", ["commit", "-m", "legacy empty template"], root);
+    const placeholder = run("git", ["rev-parse", "HEAD"], root).stdout.trim();
+    overlay(placeholder, 0, "--allow-missing");
+    overlay(template, 0, "--allow-missing");
+    overlay(placeholder, 1);
+
     writeFileSync(map, "trusted map");
     run("git", ["add", "Map/map"], root);
     run("git", ["commit", "-m", "base map"], root);
     const base = run("git", ["rev-parse", "HEAD"], root).stdout.trim();
+    run("git", ["checkout", "--detach", placeholder], root);
+    overlay(base, 0, "--allow-missing");
+    assert.equal(readFileSync(map, "utf8"), "trusted map");
+    run("git", ["checkout", "--detach", "-f", base], root);
+    run("git", ["checkout", "--detach", template], root);
+    overlay(placeholder, 1, "--allow-missing");
+    overlay(base, 0, "--allow-missing");
+    assert.equal(readFileSync(map, "utf8"), "trusted map");
+    run("git", ["checkout", "--detach", "-f", base], root);
 
     for (const invalid of ["deleted", "empty", "symlink"]) {
       rmSync(map);
@@ -164,5 +181,52 @@ test("Danger and JSON diff skip feedback if the PR base changes without a new he
       if (source === danger) assert.equal(result, false);
       assert.equal(notices.length, 1);
     }
+  }
+});
+
+test("JSON diff skips a missing or empty baseline and only compares two maps", () => {
+  const gate = workflow.match(/      - name: Check for comparable maps\n[\s\S]*?        run: \|\n([\s\S]*?)(?=      - uses:)/)?.[1];
+  assert.ok(gate);
+  assert.match(workflow, /name: Generate exports and comment\n        if: steps\.maps\.outputs\.ready == 'true'/);
+  assert.match(workflow, /uses: actions\/github-script@v9\n        if: steps\.maps\.outputs\.ready == 'true'/);
+  const root = mkdtempSync(join(tmpdir(), "crowdmap-diff-readiness-"));
+  try {
+    for (const directory of ["old/Map", "current/Map"]) mkdirSync(join(root, directory), { recursive: true });
+    writeFileSync(join(root, "current/Map/map"), "first map");
+    const output = join(root, "output");
+    const check = () => {
+      writeFileSync(output, "");
+      run("bash", ["-e", "-c", `GITHUB_OUTPUT=output
+${gate.replace(/^ {10}/gm, "")}`], root);
+      return readFileSync(output, "utf8");
+    };
+    assert.equal(check(), "");
+    writeFileSync(join(root, "old/Map/map"), "");
+    assert.equal(check(), "");
+    writeFileSync(join(root, "old/Map/map"), "base map");
+    assert.equal(check(), "ready=true\n");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("map export tolerates uninitialized repositories only when requested", () => {
+  const root = mkdtempSync(join(tmpdir(), "crowdmap-mapless-export-"));
+  const generator = fileURLToPath(new URL("./generate-map.mjs", import.meta.url));
+  try {
+    writeFileSync(join(root, "crowdmap.json"), JSON.stringify({
+      game: { id: "template", title: "Template Map" }, map: { source: "Map/map" },
+    }));
+    run("node", [generator, root, "--allow-missing"], root);
+    run("node", [generator, root], root, 1);
+    mkdirSync(join(root, "Map"));
+    writeFileSync(join(root, "Map/map"), "");
+    run("node", [generator, root, "--allow-missing"], root);
+    run("node", [generator, root], root, 1);
+    rmSync(join(root, "Map/map"));
+    symlinkSync("missing-target", join(root, "Map/map"));
+    run("node", [generator, root, "--allow-missing"], root, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

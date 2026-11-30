@@ -60,6 +60,15 @@ test("visual diff ignores base-only map changes and still detects changes made b
   assert.equal(await inspect(githubWithMaps(advancedBase, advancedBase, ancestor), context), false);
 });
 
+test("visual diff skips initialization with a missing or empty base map", async () => {
+  const placeholder = { ...map, size: 0, sha: "legacy-empty-map" };
+  assert.equal(await inspect(githubWithMaps([], [map]), context), false);
+  assert.equal(await inspect(githubWithMaps([placeholder], [map]), context), false);
+  assert.equal(await inspect(githubWithMaps([placeholder], [placeholder]), context), false);
+  assert.equal(await inspect(githubWithMaps([placeholder], []), context), false);
+  await assert.rejects(inspect(githubWithMaps([], [placeholder]), context), /non-empty/);
+});
+
 test("visual diff rejects missing and non-regular candidate maps", async () => {
   await assert.rejects(inspect(githubWithMaps([map], []), context), /requires Map\/map/);
   await assert.rejects(inspect(githubWithMaps([map], [{ ...map, mode: "120000" }]), context), /regular file/);

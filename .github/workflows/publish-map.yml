@@ -20,8 +20,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
         with:
-          repository: IRE-Mudlet-Mapping/CrowdmapPlatform
-          ref: v1
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .crowdmap-platform
       - uses: actions/setup-node@v7
         with:
@@ -29,28 +29,45 @@ jobs:
           cache: npm
           cache-dependency-path: .crowdmap-platform/package-lock.json
       - run: npm ci --prefix .crowdmap-platform
-      - run: node .crowdmap-platform/scripts/generate-map.mjs "$GITHUB_WORKSPACE"
+      - name: Generate map exports
+        id: exports
+        run: |
+          node .crowdmap-platform/scripts/generate-map.mjs "$GITHUB_WORKSPACE" --allow-missing
+          if [[ -s Map/map ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Skipping Pages publication until the first map is merged.'
+          fi
       - name: Prepare after-export plugins
+        if: steps.exports.outputs.ready == 'true'
         run: node .crowdmap-platform/scripts/prepare-plugins.mjs crowdmap.json after-export "$GITHUB_WORKSPACE"
       - name: Run after-export plugins
+        if: steps.exports.outputs.ready == 'true'
         run: node .crowdmap-platform/scripts/run-plugins.mjs crowdmap.json after-export "$GITHUB_WORKSPACE"
       - name: Prepare shared map explorer
+        if: steps.exports.outputs.ready == 'true'
         run: node .crowdmap-platform/scripts/prepare-explorer.mjs crowdmap.json "${{ inputs.website-directory }}" "$GITHUB_WORKSPACE"
       - name: Copy published map artifacts
+        if: steps.exports.outputs.ready == 'true'
         run: cp -R Map/ "${{ inputs.website-directory }}/"
       - name: Prepare before-publish plugins
+        if: steps.exports.outputs.ready == 'true'
         run: node .crowdmap-platform/scripts/prepare-plugins.mjs crowdmap.json before-publish "$GITHUB_WORKSPACE"
       - name: Run before-publish plugins
+        if: steps.exports.outputs.ready == 'true'
         run: node .crowdmap-platform/scripts/run-plugins.mjs crowdmap.json before-publish "$GITHUB_WORKSPACE"
         env:
           CROWDMAP_PUBLISH_DIR: ${{ inputs.website-directory }}
       - uses: JamesIves/github-pages-deploy-action@v4.9.0
+        if: steps.exports.outputs.ready == 'true'
         with:
           branch: ${{ inputs.deployment-branch }}
           folder: ${{ inputs.website-directory }}
       - name: Prepare after-publish plugins
+        if: steps.exports.outputs.ready == 'true'
         run: node .crowdmap-platform/scripts/prepare-plugins.mjs crowdmap.json after-publish "$GITHUB_WORKSPACE"
       - name: Run after-publish plugins
+        if: steps.exports.outputs.ready == 'true'
         run: node .crowdmap-platform/scripts/run-plugins.mjs crowdmap.json after-publish "$GITHUB_WORKSPACE"
         env:
           CROWDMAP_PUBLISH_DIR: ${{ inputs.website-directory }}

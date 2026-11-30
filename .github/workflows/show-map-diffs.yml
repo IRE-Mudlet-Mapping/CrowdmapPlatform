@@ -49,11 +49,13 @@ jobs:
               return mapEntry(repo, commit.tree.sha);
             }
 
-            function checkedBlob(map) {
+            function checkedBlob(map, allowPlaceholder = false) {
               if (!map) return undefined;
-              if (map.type !== 'blob' || !['100644', '100755'].includes(map.mode) || !(map.size > 0)) {
-                throw new Error('Expected Map/map to be a non-empty regular file');
+              if (map.type !== 'blob' || !['100644', '100755'].includes(map.mode)) {
+                throw new Error('Expected Map/map to be a regular file');
               }
+              if (map.size === 0 && allowPlaceholder) return undefined;
+              if (!(map.size > 0)) throw new Error('Expected Map/map to be non-empty');
               return map.sha;
             }
 
@@ -68,14 +70,16 @@ jobs:
               mapEntry(baseRepo, ancestor.commit.tree.sha),
               mapAt(event.head),
             ]);
-            const headBlob = checkedBlob(headMap);
+            const ancestorBlob = checkedBlob(ancestorMap, true);
+            const unchangedPlaceholder = ancestorMap?.size === 0 && headMap?.sha === ancestorMap.sha;
+            const headBlob = checkedBlob(headMap, unchangedPlaceholder);
 
             // Gate on changes made by the PR, then validate the renderer's actual base input.
-            if (ancestorMap?.sha === headBlob) return false;
+            if (ancestorBlob === headBlob) return false;
             const baseMap = ancestor.sha === event.base.sha ? ancestorMap : await mapAt(event.base);
-            const baseBlob = checkedBlob(baseMap);
-            if (baseBlob === headBlob) return false;
-            if (!baseBlob || !headBlob) throw new Error('Visual diff requires Map/map in both PR revisions');
+            const baseBlob = checkedBlob(baseMap, true);
+            if (!baseBlob || baseBlob === headBlob) return false;
+            if (!headBlob) throw new Error('Visual diff requires Map/map in both PR revisions');
             return true;
 
   map-diff:

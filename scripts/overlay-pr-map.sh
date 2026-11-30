@@ -7,9 +7,10 @@ map_path=Map/map
 
 git fetch --no-tags --depth=1 origin "$head_sha"
 entry=$(git ls-tree "$head_sha" -- "$map_path")
-if [[ -z "$entry" && "${2:-}" == --allow-missing ]]; then
+if [[ "${2:-}" == --allow-missing ]]; then
   base_entry=$(git ls-tree HEAD -- "$map_path")
-  if [[ -z "$base_entry" ]]; then
+  if [[ -z "$entry" ]] && { [[ -z "$base_entry" ]] ||
+    [[ -f "$map_path" && ! -L "$map_path" && ! -s "$map_path" ]]; }; then
     exit 0
   fi
 fi
@@ -30,6 +31,10 @@ map_input=$(mktemp Map/.pr-map.XXXXXX)
 trap 'rm -f -- "$map_input"' EXIT
 git cat-file blob "$object" > "$map_input"
 if [[ ! -s "$map_input" ]]; then
+  # Older templates committed an empty placeholder. Accept only an unchanged one.
+  if [[ "$entry" == "${base_entry:-}" ]]; then
+    exit 0
+  fi
   echo "The pull request map is empty" >&2
   exit 1
 fi

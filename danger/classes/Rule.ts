@@ -48,7 +48,7 @@ export class RedGreenRule implements Rule {
 
 export class MapChangeRule extends RedGreenRule {
   async check(danger: DangerDSLType) {
-    if (danger.git.fileMatch("Map/map").modified) await super.check(danger);
+    if (danger.git.fileMatch("Map/map").edited) await super.check(danger);
   }
 }
 
